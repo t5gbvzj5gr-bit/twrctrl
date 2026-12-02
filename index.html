@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RJOO ATC Ground Control</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071016;color:#d8e7ec;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+button,input{font:inherit}button{cursor:pointer}
+#app{display:grid;grid-template-columns:300px 1fr 330px;grid-template-rows:58px 1fr 92px;height:100vh}
+header{grid-column:1/4;background:#0b171d;border-bottom:1px solid #29434b;display:flex;align-items:center;gap:18px;padding:0 18px}
+.logo{font-weight:800;letter-spacing:1px}.sub{color:#78949e;font-size:12px}.pill{padding:6px 10px;border:1px solid #34525c;border-radius:7px;background:#0e2028;font-size:12px}.spacer{flex:1}
+#left,#right{background:#0a151b;overflow:auto}.panel{padding:14px;border-bottom:1px solid #20353c}
+h3{margin:0 0 10px;font-size:12px;color:#87aeb8;letter-spacing:1px}
+#mapWrap{position:relative;background:#0b2220;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#right{border-left:1px solid #20353c}.card{background:#0e2027;border:1px solid #29454d;border-radius:9px;padding:12px;margin-bottom:10px}
+.card.selected{border-color:#54c7d6;box-shadow:0 0 0 1px #54c7d633}
+.small{font-size:11px;color:#78949e}.big{font-size:18px;font-weight:750}
+.row{display:flex;justify-content:space-between;gap:8px;margin:6px 0}.tag{font-size:10px;padding:3px 6px;border-radius:4px;background:#18343c;color:#9ddbe4}
+.strip{padding:10px;border:1px solid #243e46;border-radius:7px;margin:7px 0;background:#0d1e24;cursor:pointer}
+.strip:hover{border-color:#3e6872}.strip .top{display:flex;justify-content:space-between}.status{font-size:10px;color:#73d0a0}
+#command{width:100%;padding:11px;background:#071116;color:#d8e7ec;border:1px solid #31515a;border-radius:7px;outline:none}
+#command:focus{border-color:#54c7d6}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
+.btn{border:1px solid #31515a;background:#102831;color:#bfe6ed;border-radius:7px;padding:9px 7px;font-size:11px}
+.btn:hover{background:#16353f}.btn.primary{background:#15515a;border-color:#3eabb9}
+#bottom{grid-column:1/4;background:#081217;border-top:1px solid #29434b;display:flex;align-items:center;gap:18px;padding:10px 16px}
+.metric{min-width:100px}.metric b{display:block;font-size:17px}.metric span{font-size:10px;color:#76929b}
+#log{flex:1;height:65px;overflow:auto;font:11px/1.5 ui-monospace,monospace;color:#8fb7bf}
+.logline{white-space:nowrap}.warn{color:#ffbe69}.good{color:#72d6a1}
+#toast{position:absolute;top:15px;left:50%;transform:translateX(-50%);padding:9px 14px;background:#0c1c22dd;border:1px solid #3e6872;border-radius:7px;font-size:12px;display:none}
+.legend{position:absolute;right:12px;top:12px;background:#071116cc;border:1px solid #29434b;border-radius:8px;padding:8px;font-size:10px;line-height:1.7}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+@media(max-width:1000px){#app{grid-template-columns:230px 1fr 270px}.strip{font-size:10px}}
+@media(max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:50px 1fr 250px 72px}header{grid-column:1}.left{display:none}#left{display:none}#right{grid-column:1;border:0;display:grid;grid-template-columns:1fr 1fr;overflow:auto}.panel{border-bottom:0}#mapWrap{grid-row:2}#bottom{grid-column:1}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo">RJOO ATC</div><div class="sub">OSAKA / ITAMI · GROUND CONTROL</div>
+  <div class="spacer"></div><div class="pill" id="wind">WIND 320° / 08KT</div><div class="pill">RWY 32R / 32L</div>
+  <button class="btn" id="pause">PAUSE</button>
+</header>
+
+<aside id="left">
+  <div class="panel">
+    <h3>FLIGHT STRIPS · DEPARTURES</h3>
+    <div id="departures"></div>
+  </div>
+  <div class="panel">
+    <h3>ARRIVALS</h3>
+    <div id="arrivals"></div>
+  </div>
+</aside>
+
+<main id="mapWrap">
+<canvas id="map"></canvas>
+<div class="legend">
+  <div><span class="dot" style="background:#ffd166"></span>Departure</div>
+  <div><span class="dot" style="background:#6ee7b7"></span>Arrival</div>
+  <div><span class="dot" style="background:#58c7d6"></span>Selected</div>
+  <div><span class="dot" style="background:#ff6b6b"></span>Conflict</div>
+</div>
+<div id="toast"></div>
+</main>
+
+<aside id="right">
+  <div class="panel">
+    <h3>SELECTED AIRCRAFT</h3>
+    <div id="selectedCard" class="card"><div class="small">No aircraft selected</div><div style="margin-top:6px">Click an aircraft on the map or a flight strip.</div></div>
+    <h3>ATC COMMAND</h3>
+    <input id="command" placeholder="e.g. JAL123 taxi runway 32R via A B C">
+    <div class="btns">
+      <button class="btn primary" onclick="sendCommand()">SEND</button>
+      <button class="btn" onclick="quick('HOLD SHORT RWY 32R')">HOLD SHORT</button>
+      <button class="btn" onclick="quick('CROSS RWY 32L')">CROSS 32L</button>
+      <button class="btn" onclick="quick('CLEARED TAKEOFF RWY 32R')">TAKEOFF</button>
+      <button class="btn" onclick="quick('TAXI TO GATE')">TAXI TO GATE</button>
+      <button class="btn" onclick="quick('GO AROUND')">GO AROUND</button>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>TRAFFIC</h3>
+    <div class="card">
+      <div class="row"><span>Traffic level</span><b id="trafficLevel">NORMAL</b></div>
+      <div class="btns"><button class="btn" onclick="setTraffic('LOW')">LOW</button><button class="btn" onclick="setTraffic('NORMAL')">NORMAL</button><button class="btn" onclick="setTraffic('HIGH')">HIGH</button><button class="btn" onclick="setTraffic('EXTREME')">EXTREME</button></div>
+    </div>
+  </div>
+</aside>
+
+<footer id="bottom">
+  <div class="metric"><span>SCORE</span><b id="score">100</b></div>
+  <div class="metric"><span>ACTIVE</span><b id="active">0</b></div>
+  <div class="metric"><span>UTC</span><b id="clock">--:--:--</b></div>
+  <div id="log"></div>
+</footer>
+</div>
+
+<script>
+const canvas=document.getElementById('map'),ctx=canvas.getContext('2d');
+let W,H,dpr=1,paused=false,score=100,traffic='NORMAL',selected=null,sim=0,last=performance.now(),spawnTimer=0;
+const nodes={
+  A:[.16,.43],B:[.28,.43],C:[.40,.43],D:[.53,.43],E:[.66,.43],F:[.80,.43],
+  G:[.28,.60],H:[.40,.60],I:[.53,.60],J:[.66,.60],K:[.80,.60],
+  N:[.15,.28],M:[.28,.28],P:[.53,.28],Q:[.80,.28],
+  S1:[.22,.72],S2:[.36,.72],S3:[.50,.72],S4:[.64,.72],S5:[.78,.72]
+};
+const aircraft=[];
+let id=1;
+function resize(){dpr=devicePixelRatio||1;W=canvas.clientWidth;H=canvas.clientHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize); resize();
+
+function p(n){return [nodes[n][0]*W,nodes[n][1]*H]}
+function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])}
+function make(type,callsign,route,status='TAXI'){
+ const r=route.map(p); aircraft.push({id:id++,type,callsign,route,ri:0,x:r[0][0],y:r[0][1],speed:type==='arrival'?54:42,status,heading:0,hold:false,kind:type});
+}
+function seed(){
+ make('departure','JAL201',['S1','S2','S3','S4','I','D'],'PUSHBACK');
+ make('departure','ANA314',['S2','S3','S4','I','D'],'PUSHBACK');
+ make('departure','SKY142',['S4','S3','S2','G','B'],'PUSHBACK');
+ make('arrival','ANA126',['N','M','A','B','C'],'APPROACH');
+ make('arrival','JAL108',['Q','P','D','E','F'],'APPROACH');
+ make('arrival','PEA71',['Q','P','D','E','F'],'APPROACH');
+}
+seed();
+
+function log(s,cls=''){const el=document.getElementById('log');el.innerHTML=`<div class="logline ${cls}">${new Date().toLocaleTimeString()} · ${s}</div>`+el.innerHTML}
+function toast(s){const t=document.getElementById('toast');t.textContent=s;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',1800)}
+function select(a){selected=a;renderStrips();renderSelected()}
+function renderSelected(){
+ const el=document.getElementById('selectedCard');
+ if(!selected){el.innerHTML='<div class="small">No aircraft selected</div><div style="margin-top:6px">Click an aircraft on the map or a flight strip.</div>';return}
+ el.innerHTML=`<div class="big">${selected.callsign}</div><div class="small">${selected.kind==='arrival'?'ARRIVAL':'DEPARTURE'} · ${selected.status}</div>
+ <div class="row"><span>Aircraft</span><b>${selected.kind==='arrival'?'A320':'B737'}</b></div>
+ <div class="row"><span>Route</span><b>${selected.route.join(' → ')}</b></div>`;
+}
+function renderStrips(){
+ const d=document.getElementById('departures'),a=document.getElementById('arrivals');d.innerHTML='';a.innerHTML='';
+ aircraft.forEach(x=>{
+  const div=document.createElement('div');div.className='strip'+(x===selected?' selected':'');div.onclick=()=>select(x);
+  div.innerHTML=`<div class="top"><b>${x.callsign}</b><span class="status">${x.status}</span></div><div class="small">${x.kind==='arrival'?'ARRIVAL · RJOO':'DEP · RJOO'} · ${x.kind==='arrival'?'LAND':'RWY 32R'}</div>`;
+  (x.kind==='arrival'?a:d).appendChild(div);
+ });
+ document.getElementById('active').textContent=aircraft.length;
+}
+function quick(s){if(!selected){toast('Select an aircraft first');return}document.getElementById('command').value=`${selected.callsign} ${s}`}
+function sendCommand(){
+ if(!selected){toast('Select an aircraft first');return}
+ const raw=document.getElementById('command').value.trim();if(!raw)return;
+ const s=raw.toUpperCase(), a=selected;
+ if(!s.includes(a.callsign.toUpperCase())){toast('Command must contain the callsign');return}
+ if(s.includes('HOLD SHORT')){a.hold=true;a.status='HOLD SHORT';log(`${a.callsign} HOLD SHORT accepted`,'good')}
+ else if(s.includes('CROSS')){a.hold=false;a.status='CROSSING';log(`${a.callsign} runway crossing clearance issued`,'good')}
+ else if(s.includes('CLEARED TAKEOFF')||s.includes('TAKEOFF')){a.hold=false;a.status='TAKEOFF';log(`${a.callsign} cleared for takeoff`,'good')}
+ else if(s.includes('TAXI')){a.hold=false;a.status='TAXI';log(`${a.callsign} taxi instruction accepted`,'good')}
+ else if(s.includes('GO AROUND')){a.status='GO AROUND';a.kind='arrival';a.route=['Q','P'];a.ri=0;log(`${a.callsign} GO AROUND`,'warn')}
+ else if(s.includes('LAND')){a.hold=false;a.status='LANDING';log(`${a.callsign} landing clearance issued`,'good')}
+ else {a.status='INSTRUCTED';log(`${a.callsign} instruction received`)}
+ document.getElementById('command').value='';renderStrips();renderSelected();
+}
+document.getElementById('command').addEventListener('keydown',e=>{if(e.key==='Enter')sendCommand()});
+function setTraffic(v){traffic=v;document.getElementById('trafficLevel').textContent=v;toast('Traffic level: '+v)}
+
+function drawMap(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#0b2421';ctx.fillRect(0,0,W,H);
+ // airport apron/buildings
+ ctx.fillStyle='#132d2d';ctx.fillRect(.07*W,.18*H,.84*W,.64*H);
+ ctx.fillStyle='#1a3434';ctx.fillRect(.09*W,.33*H,.75*W,.12*H);ctx.fillRect(.18*W,.63*H,.66*W,.16*H);
+ // runways
+ ctx.fillStyle='#303d40';ctx.fillRect(.08*W,.47*H,.84*W,.09*H);ctx.fillRect(.08*W,.19*H,.84*W,.055*H);
+ ctx.strokeStyle='#d5d7d0';ctx.setLineDash([18,15]);ctx.lineWidth=2;
+ ctx.beginPath();ctx.moveTo(.08*W,.515*H);ctx.lineTo(.92*W,.515*H);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(.08*W,.217*H);ctx.lineTo(.92*W,.217*H);ctx.stroke();ctx.setLineDash([]);
+ // taxiways
+ ctx.strokeStyle='#d1b86b';ctx.lineWidth=10;ctx.lineCap='round';
+ const paths=[['A','B','C','D','E','F'],['G','H','I','J','K'],['N','M','A'],['P','D'],['Q','E'],['S1','S2','S3','S4','S5'],['C','H'],['E','J']];
+ paths.forEach(route=>{ctx.beginPath();route.forEach((n,i)=>{const [x,y]=p(n);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()});
+ // centerline
+ ctx.strokeStyle='#796d40';ctx.lineWidth=2;paths.forEach(route=>{ctx.beginPath();route.forEach((n,i)=>{const [x,y]=p(n);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()});
+ // labels
+ ctx.fillStyle='#8ba8a5';ctx.font='11px ui-monospace,monospace';
+ ctx.fillText('RJOO · ITAMI',.1*W,.15*H);ctx.fillText('RWY 32R / 14L',.73*W,.505*H);ctx.fillText('RWY 32L / 14R',.73*W,.245*H);
+ ctx.fillStyle='#536f70';ctx.font='10px sans-serif';ctx.fillText('TERMINAL',.42*W,.70*H);ctx.fillText('APRON',.43*W,.39*H);
+ // nodes
+ ctx.fillStyle='#6c8f88';Object.keys(nodes).forEach(n=>{const [x,y]=p(n);ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill()});
+ // aircraft
+ aircraft.forEach(a=>{
+  const sel=a===selected;ctx.save();ctx.translate(a.x,a.y);ctx.rotate(a.heading);
+  ctx.fillStyle=a.status==='CONFLICT'?'#ff6b6b':sel?'#58c7d6':a.kind==='arrival'?'#6ee7b7':'#ffd166';
+  ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(-7,-4);ctx.lineTo(-4,0);ctx.lineTo(-7,4);ctx.closePath();ctx.fill();ctx.restore();
+  ctx.fillStyle=sel?'#c8f7ff':'#b9d3d7';ctx.font='10px ui-monospace,monospace';ctx.fillText(a.callsign,a.x+11,a.y-7);
+ });
+}
+function move(dt){
+ if(paused)return;
+ aircraft.forEach(a=>{
+  if(a.hold||a.status==='HOLD SHORT'||a.status==='PUSHBACK')return;
+  if(a.ri>=a.route.length-1){
+    if(a.kind==='departure'&&a.status==='TAKEOFF'){a.status='AIRBORNE';a.x+=Math.cos(a.heading)*a.speed*dt;a.y+=Math.sin(a.heading)*a.speed*dt}
+    else if(a.kind==='arrival'&&a.status==='LANDING'){a.status='VACATING'}
+    return;
+  }
+  const target=p(a.route[a.ri+1]);const dx=target[0]-a.x,dy=target[1]-a.y,d=Math.hypot(dx,dy);
+  a.heading=Math.atan2(dy,dx);
+  const v=a.speed*(a.status==='TAKEOFF'?1.8:1);
+  if(d<v*dt){a.x=target[0];a.y=target[1];a.ri++;if(a.status==='PUSHBACK')a.status='TAXI';if(a.status==='VACATING')a.status='TAXI';}
+  else{a.x+=dx/d*v*dt;a.y+=dy/d*v*dt}
+ });
+ // simple conflict detection
+ for(let i=0;i<aircraft.length;i++)for(let j=i+1;j<aircraft.length;j++){
+   const d=dist([aircraft[i].x,aircraft[i].y],[aircraft[j].x,aircraft[j].y]);
+   if(d<24 && aircraft[i].status!=='AIRBORNE' && aircraft[j].status!=='AIRBORNE'){
+     aircraft[i].status='CONFLICT';aircraft[j].status='CONFLICT';score=Math.max(0,score-5);
+   }
+ }
+}
+function spawn(){
+ const max=traffic==='LOW'?5:traffic==='NORMAL'?8:traffic==='HIGH'?12:16;
+ if(aircraft.length>=max)return;
+ if(Math.random()<.5){
+  const cs=['JAL','ANA','SKY','APJ','IBX'][Math.floor(Math.random()*5)]+(100+Math.floor(Math.random()*800));
+  make('departure',cs,['S1','S2','S3','S4','I','D'],'PUSHBACK');
+ }else{
+  const cs=['JAL','ANA','APJ','SKY'][Math.floor(Math.random()*4)]+(100+Math.floor(Math.random()*800));
+  make('arrival',cs,['Q','P','D','E','F'],'APPROACH');
+ }
+ renderStrips();
+}
+function tick(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){sim+=dt;spawnTimer+=dt;if(spawnTimer>10/(traffic==='LOW'?1:traffic==='NORMAL'?1.3:traffic==='HIGH'?1.8:2.5)){spawn();spawnTimer=0}move(dt)}
+ drawMap();document.getElementById('score').textContent=score;document.getElementById('clock').textContent=new Date(Date.now()+sim*1000).toISOString().slice(11,19);requestAnimationFrame(tick)
+}
+canvas.addEventListener('click',e=>{
+ const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ let best=null,bd=18;aircraft.forEach(a=>{const d=Math.hypot(a.x-x,a.y-y);if(d<bd){bd=d;best=a}});if(best)select(best)
+});
+document.getElementById('pause').onclick=()=>{paused=!paused;document.getElementById('pause').textContent=paused?'RESUME':'PAUSE';log(paused?'Simulation paused':'Simulation resumed')};
+renderStrips();renderSelected();log('RJOO Ground Control online','good');requestAnimationFrame(tick);
+</script>
+</body>
+</html>
